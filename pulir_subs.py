@@ -776,7 +776,7 @@ def procesar(sub: Path, a, rutas: dict[str, str], ff: str | None) -> list[str]:
         if nuevo:
             bloques = nuevo
     if a.corregir:
-        secciones = secciones_hoja(Path(a.corregir).read_text(encoding="utf-8"))
+        secciones = secciones_hoja(Path(a.corregir).read_text(encoding="utf-8-sig"))
         texto_corr = secciones.get(base_de(sub), secciones.get("", "") if len(secciones) == 1 else "")
         bloques, n = corregir(bloques, correcciones_de_hoja(texto_corr, bloques), en_bloques)
         bloques, _ = limpiar_bloques(bloques, "es")
@@ -846,7 +846,7 @@ def main() -> int:
         print(f"Diferencias de todos: {d}" if d else "No hay hojas en revision\\ (corre antes con --hoja)")
         return 0
     if a.corregir:
-        secciones = secciones_hoja(Path(a.corregir).read_text(encoding="utf-8"))
+        secciones = secciones_hoja(Path(a.corregir).read_text(encoding="utf-8-sig"))
         if "" in secciones and len(secciones) == 1 and len(subs) != 1:
             print("--corregir con un archivo sin secciones '== video' es para un solo .spa.srt")
             return 2

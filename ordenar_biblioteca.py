@@ -38,9 +38,9 @@ from dataclasses import dataclass, field
 from pathlib import Path
 
 from jellyfin_subs import (CARPETAS_SUBS, MARCA_TRADUCIDO, PROVEEDORES, SUB_EXT, SUFIJO_FUENTE, VIDEO_EXT, Info,
-                           Resultado, Sub, analizar_nombre, descargar, evaluar_candidatos, ffmpeg_bin, ffprobe_bin,
+                           Resultado, Sub, analizar_nombre, bajar_referencia, descargar, evaluar_candidatos, ffmpeg_bin, ffprobe_bin,
                            idioma_por_nombre, leer_rutas, leer_texto, mover_sub, nombre_seguro, norm, original_de,
-                           paso_traducir, probar_video, subs_candidatos)
+                           paso_traducir, probar_video, subs_candidatos, texto_final)
 from verificar_jellyfin import Jellyfin, sub_espanol
 
 # Codigos/nombres de otros idiomas en nombres de subtitulos ("Subs\\por.srt", "Brazilian.por.srt").
@@ -376,14 +376,19 @@ def aplicar(plan: Plan) -> None:
 
     dv.parent.mkdir(parents=True, exist_ok=True)
     if e.ruta and ds:
-        texto = e.texto if e.texto is not None else leer_texto(e.ruta)[0]
+        texto = texto_final(e) if e.ruta.suffix.lower() == ".srt" else \
+            (e.texto if e.texto is not None else leer_texto(e.ruta)[0])
         ds.write_text(texto, encoding="utf-8")   # Jellyfin necesita UTF-8
         if e.ruta != ds:
             e.ruta.unlink()
     if do and plan.original:
         mover_sub(plan.original, do)
     elif do and plan.ingles:
-        plan.ingles.rename(do)
+        import pulir_subs
+        texto = pulir_subs.limpiar_srt(leer_texto(plan.ingles)[0], "en")[0]
+        do.write_text(texto, encoding="utf-8")
+        if plan.ingles != do:
+            plan.ingles.unlink()
     limpiar_candidatos(plan)
     v.rename(dv)
     if plan.tipo == "pelicula" and nueva != v.parent:
@@ -409,6 +414,7 @@ def completar(planes: list[Plan], rutas: dict[str, str], ff: str | None, a) -> N
 
     if a.descargar:
         descargar([Resultado(p.video, analizar_nombre(p.video.stem), None) for p in pendientes], rutas)
+        bajar_referencia(como_resultados(), rutas)   # ingles para cotejar el espanol elegido
         como_resultados()
     if a.traducir:
         paso_traducir(como_resultados, rutas, ff, a.descargar)

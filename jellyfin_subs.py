@@ -739,6 +739,12 @@ def evaluar_candidatos(video: Path, info: Info, rutas_subs: list[Path], dur: flo
         ffmpeg_lee(s, ff)
         marcar_origen(s)
         evaluados.append(s)
+    referencia = max((s for s in evaluados if s.fuente and s.idioma == "en" and s.ruta
+                      and s.ruta.suffix.lower() == ".srt"), key=lambda s: s.dialogos, default=None)
+    if referencia:
+        cotejar_con_ingles([s for s in evaluados if s.valido and s.ruta and s.ruta.suffix.lower() == ".srt"
+                            and MARCA_TRADUCIDO not in s.ruta.name.lower()
+                            and MARCA_GENERADO not in s.ruta.name.lower()], referencia)
     evaluados += internos
     validos = [s for s in evaluados if s.valido]
     # las fuentes en ingles/italiano solo se rescatan (ffsubsync tarda) si no hay nada mejor
@@ -748,7 +754,55 @@ def evaluar_candidatos(video: Path, info: Info, rutas_subs: list[Path], dur: flo
                 rescatar(s, video, dur)
     validos = sorted(validos, key=lambda s: -s.puntaje)
     elegido = validos[0] if validos else None
+    if elegido and elegido.ruta and RE_DESCARGADO.search(elegido.ruta.name):
+        verificar_audio(elegido, video, dur)
     return elegido, [s for s in evaluados if s is not elegido]
+
+
+# "<video>.<proveedor><n>.<idioma>.srt" = bajado con --descargar
+RE_DESCARGADO = re.compile(r"\.(?:" + "|".join(["opensubtitlescom", *PROVEEDORES]) + r")\d+\.", re.I)
+
+
+def cotejar_con_ingles(subs: list[Sub], ref: Sub) -> None:
+    """Compara cada sub en espanol con el sub en ingles del mismo video: descarta los
+    que no coinciden, corrige el desfase y suma puntos segun cuanto dicen lo mismo."""
+    import pulir_subs as pl
+    en = pl.limpiar_bloques(pl.leer(ref.texto if ref.texto is not None else leer_texto(ref.ruta)[0]), "en")[0]
+    for s in subs:
+        es = pl.leer(s.texto if s.texto is not None else leer_texto(s.ruta)[0])
+        c, extra, problema = pl.puntuar(es, en)
+        if problema:
+            s.valido, s.motivo = False, f"{problema} (cotejado con {ref.ruta.name})"
+            continue
+        notas = [f"dice lo mismo que el ingles {c.concordancia:.0%}"
+                 + (" (revisar traduccion)" if c.concordancia < pl.CONCORDANCIA_DUDOSA else "")]
+        if c.desfasado:
+            s.texto = pl.escribir(pl.mover_tiempos(es, c.desfase, c.escala))
+            notas.append(f"desfase corregido {c.desfase:+.1f} s segun el ingles"
+                         + (f" (FPS x{c.escala:.4f})" if c.escala != 1 else ""))
+        s.nota = "; ".join(([s.nota] if s.nota else []) + notas)
+        s.puntaje += extra
+
+
+def verificar_audio(s: Sub, video: Path, dur: float | None) -> None:
+    """Sub bajado de internet: ffsubsync lo compara con el audio y, si va desfasado,
+    usa la version alineada (siempre que siga cuadrando con el video)."""
+    import pulir_subs as pl
+    r = pl.ffsubsync(video, s.texto if s.texto is not None else leer_texto(s.ruta)[0])
+    if not r:
+        return
+    texto, off, esc = r
+    if abs(off) < pl.DESFASE_MINIMO and abs(esc - 1) < 0.001:
+        s.nota = "; ".join(([s.nota] if s.nota else []) + ["sincronia con el audio verificada"])
+        return
+    prueba = Sub(ruta=s.ruta)
+    medir_sub(prueba, texto, ".srt")
+    prueba.idioma = s.idioma
+    validar_contra_video(prueba, dur)
+    if prueba.valido:
+        s.texto = RE_CITA.sub("", texto)
+        s.nota = "; ".join(([s.nota] if s.nota else [])
+                           + [f"alineado con el audio ({off:+.1f} s" + (f", FPS x{esc:.4f}" if esc != 1 else "") + ")"])
 
 
 def original_de(elegido: Sub | None, descartados: list[Sub]) -> Sub | None:
@@ -758,6 +812,14 @@ def original_de(elegido: Sub | None, descartados: list[Sub]) -> Sub | None:
     from traducir_subs import fuente_de
     src = fuente_de(elegido.ruta)
     return next((s for s in descartados if s.ruta == src), None)
+
+
+def referencia_de(elegido: Sub | None, descartados: list[Sub]) -> Sub | None:
+    """El sub en ingles con el que se coteja el elegido (se guarda tambien como .eng)."""
+    if not elegido or not elegido.ruta:
+        return None
+    return max((s for s in descartados if s.fuente and s.idioma == "en" and s.ruta
+                and s.ruta.suffix.lower() == ".srt"), key=lambda s: s.dialogos, default=None)
 
 
 def recolectar(entrada: Path) -> dict[Path, tuple[list[Path], list[Path]]]:
@@ -804,7 +866,7 @@ def procesar(entrada: Path, aplicar: bool, ff: str | None) -> list[Resultado]:
             r = Resultado(v, info, dur)
             r.elegido, r.descartados = evaluar_candidatos(v, info, subs_candidatos(v, info, subs, videos),
                                                           dur, internos, ff)
-            r.original = original_de(r.elegido, r.descartados)
+            r.original = original_de(r.elegido, r.descartados) or referencia_de(r.elegido, r.descartados)
             resultados.append(r)
 
     series = titulo_serie_comun(resultados)
@@ -837,7 +899,19 @@ def mover(r: Resultado) -> None:
         mover_sub(r.original, r.destino_original)
 
 
+def texto_final(s: Sub) -> str:
+    """Texto a escribir: el corregido (o el original) ya limpio de descripciones de
+    sonido, otros alfabetos, guiones y puntuacion (pulir_subs)."""
+    import pulir_subs
+    texto = s.texto if s.texto is not None else leer_texto(s.ruta)[0]
+    return pulir_subs.limpiar_srt(texto, s.idioma if s.idioma in IDIOMAS_FUENTE else "es")[0]
+
+
 def mover_sub(s: Sub, destino: Path) -> None:
+    if s.ruta.suffix.lower() == ".srt":
+        destino.write_text(texto_final(s), encoding="utf-8")
+        s.ruta.unlink()
+        return
     texto, enc = leer_texto(s.ruta)
     if s.texto is not None:  # corregido (marcas, tiempos o sincronia)
         destino.write_text(s.texto, encoding="utf-8")
@@ -886,10 +960,12 @@ def reporte(entrada: Path, resultados: list[Resultado], aplicar: bool) -> str:
 
 # --------------------------------------------------------------------------- descarga opcional
 
-def descargar(resultados: list[Resultado], rutas: dict[str, str], idioma: str = "es") -> None:
+def descargar(resultados: list[Resultado], rutas: dict[str, str], idioma: str = "es",
+              carpeta: Path | None = None, maximo: int | None = None, todos: bool = False) -> None:
     """Baja varios subtitulos (espanol: latino primero; o "en"/"it" como fuente para
-    traducir) para los videos sin sub valido. Se guardan todos junto al video y la
-    validacion posterior elige el que cuadre."""
+    traducir) para los videos sin sub valido. Se guardan todos junto al video (o en
+    `carpeta`) y la validacion posterior elige el que cuadre. `todos`: tambien para
+    los que ya tienen sub (para buscar uno mejor o la referencia en ingles)."""
     try:
         from babelfish import Language
         from subliminal import compute_score, download_subtitles, list_subtitles, region, scan_video
@@ -908,10 +984,10 @@ def descargar(resultados: list[Resultado], rutas: dict[str, str], idioma: str = 
         print("AVISO: sin OPENSUBTITLES_USUARIO/CLAVE en RUTAS.txt; se omite OpenSubtitles.com")
     idiomas = {"es": {Language("spa", "MX"), Language("spa")}, "en": {Language("eng")},
                "it": {Language("ita")}}[idioma]
-    maximo = DESCARGAS_POR_VIDEO if idioma == "es" else DESCARGAS_FUENTE
+    maximo = maximo or (DESCARGAS_POR_VIDEO if idioma == "es" else DESCARGAS_FUENTE)
 
     for r in resultados:
-        if r.elegido:
+        if r.elegido and not todos:
             continue
         if idioma != "es" and any(s.fuente for s in r.descartados):
             continue   # ya hay uno en ingles/italiano que sirve
@@ -925,7 +1001,9 @@ def descargar(resultados: list[Resultado], rutas: dict[str, str], idioma: str = 
             encontrados.sort(key=lambda s: (s.language.country is not None, compute_score(s, vid)), reverse=True)
             elegidos = encontrados[:maximo]
             download_subtitles(elegidos, providers=proveedores, provider_configs=configs)
-            existentes = {hashlib.sha1(p.read_bytes()).digest() for p in r.video.parent.iterdir()
+            dir_destino = carpeta or r.video.parent
+            dir_destino.mkdir(parents=True, exist_ok=True)
+            existentes = {hashlib.sha1(p.read_bytes()).digest() for p in dir_destino.iterdir()
                           if p.suffix.lower() in SUB_EXT}
             guardados = fallidos = 0
             for n, s in enumerate(elegidos, 1):
@@ -936,7 +1014,7 @@ def descargar(resultados: list[Resultado], rutas: dict[str, str], idioma: str = 
                     continue   # identico a uno que ya esta
                 ext = "." + (getattr(s, "subtitle_format", None) or "srt")
                 tag = ("es-MX" if s.language.country else "es") if idioma == "es" else idioma
-                destino = r.video.with_name(f"{r.video.stem}.{s.provider_name}{n}.{tag}{ext}")
+                destino = dir_destino / f"{r.video.stem}.{s.provider_name}{n}.{tag}{ext}"
                 if destino.exists():
                     continue
                 destino.write_bytes(s.content)
@@ -946,6 +1024,16 @@ def descargar(resultados: list[Resultado], rutas: dict[str, str], idioma: str = 
             print(f"Descargados {guardados} de {len(encontrados)} encontrados{aviso}: {r.video.name}")
         except Exception as e:  # noqa: BLE001 - un fallo de red no debe detener el lote
             print(f"Error descargando {r.video.name}: {e}")
+
+
+def bajar_referencia(resultados: list[Resultado], rutas: dict[str, str]) -> None:
+    """Para los que tienen sub en espanol (.srt) pero ningun ingles: baja uno en ingles
+    para cotejar (la pasada siguiente lo usa como referencia y lo guarda como .eng)."""
+    faltan = [r for r in resultados if r.elegido and r.elegido.ruta and r.elegido.ruta.suffix.lower() == ".srt"
+              and not any(s.fuente and s.idioma == "en" for s in r.descartados)]
+    if faltan:
+        print(f"Bajando subtitulo en ingles de referencia para {len(faltan)} video(s)...")
+        descargar(faltan, rutas, "en", todos=True)
 
 
 # --------------------------------------------------------------------------- traducir opcional
@@ -1093,6 +1181,7 @@ def main() -> int:
 
     if a.descargar:
         descargar(procesar(entrada, False, ff), rutas)
+        bajar_referencia(procesar(entrada, False, ff), rutas)
     if a.traducir:
         paso_traducir(lambda: procesar(entrada, False, ff), rutas, ff, a.descargar)
     if a.generar:

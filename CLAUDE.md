@@ -52,6 +52,22 @@ Jellyfin ve como bibliotecas):
   inglés que ya había). Borra los candidatos de `--descargar`/`--traducir` que no se eligieron.
 - Ojo: Jellyfin trata la ruta nueva como otro elemento (se pierde el "visto").
 
+## Comando: "pulir subtítulos"
+Para subs que YA están en la biblioteca (`.spa.srt`): `py pulir_subs.py [carpeta|archivo]
+[--mejorar] [--sincronizar] [--hoja [todo]] [--aplicar]` (sin ruta: ambas bibliotecas).
+- Siempre limpia (descripciones, guiones, puntuación) y coteja con el `.eng.srt` vecino.
+- `--mejorar`: baja el inglés si falta + todos los subs en español en línea, y se queda
+  con el que más coincide con el inglés (el actual también compite). Un sub traducido
+  automáticamente coincide ≥93 % (circular) y no suma puntos: gana un humano si hay.
+- `--sincronizar`: primero alinea el **inglés con el audio** (ffsubsync; la referencia
+  también puede venir de otra edición, ej. Sopranos T4 venía 1.8 s adelantado) y luego
+  el español con el inglés. Lento por VPN (~11 min/episodio); en casa, mucho menos.
+- `--hoja [todo]`: escribe `revision\<video>.hoja.txt` con pares EN/ES (dudosas o todo).
+  Para arreglar una traducción: Claude lee la hoja, escribe `N = texto` (` / ` separa
+  renglones, `N = -` borra, `N+ = texto` inserta) y aplica con `--corregir <archivo> --aplicar`.
+- `--aplicar` respalda antes en `revision\respaldo\<fecha>\`.
+- OpenSubtitles.com limita las descargas diarias: si salen "fallaron al bajar", reintenta otro día.
+
 ## Comando: "crea subtítulos"
 Cuando yo escriba **"crea subtítulos"** (o `/crea-subtitulos`), sigue
 `.claude/commands/crea-subtitulos.md`: último recurso con Whisper (`--generar`) para lo
@@ -124,6 +140,20 @@ con `py tema_jellyfin.py --aplicar` (respalda antes; `--restaurar` vuelve atrás
     encuentra ahí. Decodifica el audio con el WAV de ffmpeg directo (no con
     `av`/PyAV): las ruedas de `av` para Python 3.14 ya no aceptan el parámetro
     que usa faster-whisper 1.2.1 para abrir el archivo.
+- **Limpieza** (`pulir_subs.py`, se aplica a todo sub que se escribe, español e inglés):
+  quita descripciones de sonido `(SE ABRE LATA)`/`[MÚSICA]`/`♪`, nombres de hablante
+  `TONY:` y texto en otros alfabetos (japonés, coreano, chino, ruso…); guiones de
+  diálogo: una persona por línea con `- `, sin guion si queda una sola; "¿Quién es? -
+  Nadie." en una línea se parte en dos; puntuación: espacios, `....`, abre `¿`/`¡`
+  que falten y mayúscula al inicio de oración.
+- **Cotejo con el inglés:** el sub en inglés del mismo video es la referencia. Cada
+  sub en español se compara por tiempos (desfase y FPS) y por contenido (traduce el
+  inglés y compara palabra por palabra). No coincide → descartado; desfasado → se
+  corrige con el inglés; puntúa +4 × "% que dice lo mismo" (pesa más que latino vs
+  castellano). Medido en Sopranos T4: humano bueno ~87 %, literal/automático ~71 %.
+  Con `--descargar` también se baja el inglés de referencia.
+- **Sub bajado de internet:** siempre se compara con el audio (ffsubsync); si va
+  desfasado se usa la versión alineada.
 - Los subtítulos se guardan en **UTF-8** (convierte cp1252/latin-1 para que se
   vean bien acentos y ñ).
 - **Nunca sobrescribe:** si el destino ya existe, se detiene y avisa.

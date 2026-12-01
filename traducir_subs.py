@@ -145,12 +145,36 @@ def disponible(idioma: str) -> str | None:
 _cache: dict[str, Traductor] = {}
 
 
+# Opus-MT suele omitir la segunda oracion de un texto ("So she's a dancer, right?
+# Broadway, summer stock..." -> solo traduce la primera): se traduce oracion por oracion.
+RE_ORACION = re.compile(r"(?<=[.?!…])[\"'”»]?\s+(?=[\"'“«¿¡]?[A-ZÁÉÍÓÚÑ])")
+ABREVIATURAS = ("Mr.", "Mrs.", "Ms.", "Dr.", "St.", "Jr.", "Sr.", "Lt.", "Sgt.", "Capt.", "Prof.", "vs.")
+
+
+def oraciones(texto: str) -> list[str]:
+    partes = []
+    for p in RE_ORACION.split(texto):
+        if partes and partes[-1].endswith(ABREVIATURAS):
+            partes[-1] += " " + p
+        elif p.strip():
+            partes.append(p.strip())
+    return partes or [texto]
+
+
 def traducir_textos(textos: list[str], idioma: str) -> list[str]:
+    piezas, dueno = [], []
+    for k, t in enumerate(textos):
+        for o in oraciones(t):
+            piezas.append(o)
+            dueno.append(k)
     for par in CADENAS[idioma]:
         if par not in _cache:
             _cache[par] = Traductor(preparar(par))
-        textos = _cache[par](textos)
-    return [a_latino(t) for t in textos]
+        piezas = _cache[par](piezas)
+    salida = [""] * len(textos)
+    for k, t in zip(dueno, piezas):
+        salida[k] = f"{salida[k]} {t}".strip()
+    return [a_latino(t) for t in salida]
 
 
 def a_latino(t: str) -> str:
@@ -224,7 +248,8 @@ def _repartir(texto: str, pesos: list[int]) -> list[str]:
 
 def traducir_srt(texto: str, idioma: str) -> tuple[str, int]:
     """Devuelve (srt traducido, numero de dialogos). Los tiempos quedan identicos."""
-    bloques = leer_bloques(texto)
+    import pulir_subs   # sin "(MUSICA)", nombres de hablante ni otros alfabetos antes de traducir
+    bloques = leer_bloques(pulir_subs.limpiar_srt(texto, idioma)[0])
     # agrupa frases que siguen en el bloque siguiente ("I was going to" / "the store.")
     grupos: list[list[Bloque]] = []
     for b in bloques:
@@ -264,7 +289,7 @@ def traducir_srt(texto: str, idioma: str) -> tuple[str, int]:
             continue
         n += 1
         salida.append(f"{n}\n{b.tiempo}\n{cuerpo}")
-    return "\n\n".join(salida) + "\n", n
+    return pulir_subs.limpiar_srt("\n\n".join(salida) + "\n", "es")[0], n
 
 
 def nombre_traducido(fuente: Path) -> Path:

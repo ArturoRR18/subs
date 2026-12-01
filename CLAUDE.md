@@ -65,6 +65,11 @@ Para subs que YA están en la biblioteca (`.spa.srt`): `py pulir_subs.py [carpet
 - `--hoja [todo]`: escribe `revision\<video>.hoja.txt` con pares EN/ES (dudosas o todo).
   Para arreglar una traducción: Claude lee la hoja, escribe `N = texto` (` / ` separa
   renglones, `N = -` borra, `N+ = texto` inserta) y aplica con `--corregir <archivo> --aplicar`.
+- Con `--hoja` también junta las dudosas de todos los videos en `revision\DIFERENCIAS.txt`
+  (`--juntar` lo rehace con las hojas existentes). Se corrige editando el texto tras `ES:`
+  (`ES: -` borra) y se aplica a todos con `--corregir revision\DIFERENCIAS.txt --aplicar`.
+  "Dudosa" = no dice lo mismo que el inglés (muchas son solo otra forma de decirlo). El `.spa.srt`
+  no lleva marcas; `<i>…</i>` es cursiva original (voz en off, lectura, etc.).
 - `--aplicar` respalda antes en `revision\respaldo\<fecha>\`.
 - OpenSubtitles.com limita las descargas diarias: si salen "fallaron al bajar", reintenta otro día.
 

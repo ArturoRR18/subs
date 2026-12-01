@@ -519,6 +519,66 @@ def hoja(nombre: str, c: Cotejo, todo: bool) -> str:
 
 
 RE_CORRECCION = re.compile(r"^\s*(\d+)(\+?)\s*=\s*(.*)$")
+RE_PAR_EN = re.compile(r"^[! ]\s*(\d+) \d\d:\d\d:\d\d EN: ")
+RE_PAR_ES = re.compile(r"^\s+ES: (.*)$")
+DIFERENCIAS = "DIFERENCIAS.txt"
+
+
+def juntar_hojas(bases: list[str]) -> Path | None:
+    """Junta las hojas de varios videos en revision\\DIFERENCIAS.txt (solo lo que no coincide)."""
+    partes = []
+    for base in bases:
+        h = REVISION / f"{base}.hoja.txt"
+        if not h.exists():
+            continue
+        cuerpo = [l for l in h.read_text(encoding="utf-8").splitlines() if not l.startswith("# Revision")
+                  and not l.startswith("# Formato") and not l.startswith("# 'N = -'")]
+        partes.append(f"== {base}\n" + "\n".join(cuerpo).strip("\n") + "\n")
+    if not partes:
+        return None
+    destino = REVISION / DIFERENCIAS
+    destino.write_text(
+        "# Lineas donde el espanol NO dice lo mismo que el ingles (EN = referencia, ES = el sub).\n"
+        "# Para corregir: cambia el texto despues de 'ES:' ( ' / ' separa renglones; 'ES: -' borra la linea).\n"
+        "# Lo que no toques se queda igual. Aplica con:\n"
+        "#   py pulir_subs.py <carpeta> --corregir revision\\DIFERENCIAS.txt --aplicar\n\n"
+        + "\n".join(partes), encoding="utf-8")
+    return destino
+
+
+def secciones_hoja(texto: str) -> dict[str, str]:
+    """{base: texto} de un DIFERENCIAS.txt (secciones '== base'); sin secciones -> {'': texto}."""
+    sec: dict[str, list[str]] = {}
+    actual = ""
+    for l in texto.splitlines():
+        if l.startswith("== "):
+            actual = l[3:].strip()
+            continue
+        sec.setdefault(actual, []).append(l)
+    return {k: "\n".join(v) for k, v in sec.items()}
+
+
+def correcciones_de_hoja(texto: str, bloques: list[Bloque]) -> str:
+    """Convierte una hoja editada (lineas 'ES:' cambiadas) en 'N = texto'; respeta 'N = ...' escritos a mano."""
+    salida, n = [], None
+    for l in texto.splitlines():
+        m = RE_PAR_EN.match(l)
+        if m:
+            n = int(m.group(1))
+            continue
+        m = RE_PAR_ES.match(l)
+        if m and n is not None:
+            nuevo = m.group(1).strip()
+            if 1 <= n <= len(bloques):
+                # se compara ya limpio: una diferencia que la limpieza arregla sola no cuenta
+                limpio = limpiar_bloques([Bloque(0, 1, [x.strip() for x in nuevo.split(" / ")])], "es")[0]
+                limpio = " / ".join(limpio[0].lineas) if limpio and nuevo != "-" else "-"
+                if " / ".join(bloques[n - 1].lineas) not in (nuevo, limpio):
+                    salida.append(f"{n} = {nuevo}")
+            n = None
+        elif RE_CORRECCION.match(l):
+            salida.append(l)
+    return "\n".join(salida)
 
 
 def corregir(bloques: list[Bloque], texto: str, en: list[Bloque] | None = None) -> tuple[list[Bloque], int]:
@@ -698,7 +758,9 @@ def procesar(sub: Path, a, rutas: dict[str, str], ff: str | None) -> list[str]:
         if nuevo:
             bloques = nuevo
     if a.corregir:
-        bloques, n = corregir(bloques, Path(a.corregir).read_text(encoding="utf-8"), en_bloques)
+        secciones = secciones_hoja(Path(a.corregir).read_text(encoding="utf-8"))
+        texto_corr = secciones.get(base_de(sub), secciones.get("", "") if len(secciones) == 1 else "")
+        bloques, n = corregir(bloques, correcciones_de_hoja(texto_corr, bloques), en_bloques)
         bloques, _ = limpiar_bloques(bloques, "es")
         L.append(f"   correcciones aplicadas: {n}")
     L.append(f"   limpieza: {resumen_cambios(cambios) or 'nada que limpiar'}")
@@ -746,7 +808,9 @@ def main() -> int:
                     help="Bajar los subs en espanol en linea y quedarse con el que mas coincide con el ingles")
     ap.add_argument("--hoja", nargs="?", const="dudosas", choices=["dudosas", "todo"],
                     help="Escribir hoja EN/ES en revision\\ (dudosas o todo)")
-    ap.add_argument("--corregir", help="Archivo 'N = texto' con correcciones (un solo .spa.srt)")
+    ap.add_argument("--corregir", help="DIFERENCIAS.txt/hoja editada (lineas ES: cambiadas) o archivo 'N = texto'")
+    ap.add_argument("--juntar", action="store_true",
+                    help="Solo juntar las hojas existentes en revision\\DIFERENCIAS.txt")
     a = ap.parse_args()
 
     sys.path.insert(0, str(RAIZ))
@@ -756,17 +820,29 @@ def main() -> int:
     entradas = [Path(r) for r in a.rutas] or [Path(rutas[k]) for k in ("BIBLIOTECA_PELICULAS", "BIBLIOTECA_SERIES")
                                               if rutas.get(k)]
     subs = buscar_subs(entradas)
-    if a.corregir and len(subs) != 1:
-        print("--corregir es para un solo .spa.srt")
-        return 2
     if not subs:
         print("No se encontraron subtitulos .spa.srt")
         return 1
+    if a.juntar:
+        d = juntar_hojas([base_de(s) for s in subs])
+        print(f"Diferencias de todos: {d}" if d else "No hay hojas en revision\\ (corre antes con --hoja)")
+        return 0
+    if a.corregir:
+        secciones = secciones_hoja(Path(a.corregir).read_text(encoding="utf-8"))
+        if "" in secciones and len(secciones) == 1 and len(subs) != 1:
+            print("--corregir con un archivo sin secciones '== video' es para un solo .spa.srt")
+            return 2
+        if len(secciones) > 1 or "" not in secciones:
+            subs = [s for s in subs if base_de(s) in secciones]
     for s in subs:
         try:
             print("\n".join(procesar(s, a, rutas, ff)), flush=True)
         except Exception as e:  # noqa: BLE001 - uno roto no detiene el lote
             print(f"== {s.name}\n   ERROR: {e}", flush=True)
+    if a.hoja:
+        d = juntar_hojas([base_de(s) for s in subs])
+        if d:
+            print(f"Diferencias de todos: {d}")
     return 0
 
 

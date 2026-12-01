@@ -167,6 +167,17 @@ def arreglar_guiones(lineas: list[str]) -> list[str]:
     return [_guion(l, c) if c else l for l, c in zip(lineas, con)]
 
 
+RE_ABREVIATURA = re.compile(r"(?:\b(?:Sr|Sra|Srta|Sres|Dr|Dra|Ud|Uds|Lic|Ing|Mr|Mrs|Ms|St|Jr|vs)|\b[A-Z])$")
+
+
+def ocr_espanol(linea: str) -> str:
+    """Errores tipicos de subs sacados por OCR: 'Ilamó'/'éI' (I por l) y 'ltalia'/'lsla' (l por I)."""
+    linea = re.sub(r"éI\b", "él", linea)
+    linea = re.sub(r"\bIl(?=[aá]|[oó](?!g)|e[vn]|eg(?!al|ít)|uev|uvi)",
+                   lambda m: "ll" if re.search(r"[a-záéíóúñ,]\s+$", linea[:m.start()]) else "Ll", linea)
+    return re.sub(r"\bl(?=[nstv][a-záéíóú])", "I", linea)
+
+
 def _abrir_signos(texto: str, abre: str, cierra: str, pendiente: bool) -> str:
     """Pone el "¿"/"¡" que falte al inicio de cada oracion que termina en "?"/"!".
     `pendiente`: el bloque anterior dejo una pregunta abierta (continua aqui)."""
@@ -175,7 +186,8 @@ def _abrir_signos(texto: str, abre: str, cierra: str, pendiente: bool) -> str:
     while k < len(salida):
         c = salida[k]
         if c in ".…" and not (c == "." and 0 < k < len(salida) - 1 and salida[k - 1].isdigit()
-                               and salida[k + 1].isdigit()) or c in "?!" and c != cierra:
+                               and salida[k + 1].isdigit()) \
+                and not (c == "." and RE_ABREVIATURA.search(salida[:k])) or c in "?!" and c != cierra:
             inicio = k + 1
         elif c == "\n" and RE_GUION.match(salida[k + 1:]):
             inicio = k + 1
@@ -223,7 +235,7 @@ def _mayuscula(linea: str) -> str:
 def limpiar_bloques(bloques: list[Bloque], idioma: str = "es") -> tuple[list[Bloque], dict[str, int]]:
     """Devuelve (bloques limpios, contador de cambios)."""
     espanol = idioma.startswith("es")
-    cambios = {"descripciones": 0, "hablantes": 0, "alfabeto ajeno": 0, "guiones": 0, "puntuacion": 0,
+    cambios = {"descripciones": 0, "hablantes": 0, "alfabeto ajeno": 0, "ocr": 0, "guiones": 0, "puntuacion": 0,
                "bloques vacios": 0}
     salida: list[Bloque] = []
     anterior = ""
@@ -247,6 +259,11 @@ def limpiar_bloques(bloques: list[Bloque], idioma: str = "es") -> tuple[list[Blo
         lineas = [re.sub(r"\s{2,}", " ", l).strip() for l in nuevas]
         lineas = [l for l in lineas if _tiene_letras(l) and sin_etiquetas(l).strip(" -–—.,") != ""]
         lineas = _cierra_etiquetas(lineas)
+        if espanol:
+            o = [ocr_espanol(l) for l in lineas]
+            if o != lineas:
+                cambios["ocr"] += 1
+                lineas = o
         if not lineas:
             cambios["bloques vacios"] += 1
             continue

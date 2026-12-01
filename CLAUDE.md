@@ -150,7 +150,12 @@ con `py tema_jellyfin.py --aplicar` (respalda antes; `--restaurar` vuelve atrás
   `TONY:` y texto en otros alfabetos (japonés, coreano, chino, ruso…); guiones de
   diálogo: una persona por línea con `- `, sin guion si queda una sola; "¿Quién es? -
   Nadie." en una línea se parte en dos; puntuación: espacios, `....`, abre `¿`/`¡`
-  que falten y mayúscula al inicio de oración.
+  que falten (no corta en `Sra.`/`Dr.`/`A.J.`) y mayúscula al inicio de oración; errores de OCR
+  (`Ilamó`/`éI` → `llamó`/`él`, `ltalia` → `Italia`).
+- **Revisión de diferencias por Claude:** al pedir "revisa las diferencias", Claude lee `DIFERENCIAS.txt`,
+  corrige las que están mal traducidas (con el inglés como original), descarta las que solo lo dicen
+  con otras palabras, inserta las líneas que faltan y deja en `DIFERENCIAS.txt` solo lo que no pudo
+  resolver (juegos de palabras, líneas que no cuadran) para que yo las corrija.
 - **Cotejo con el inglés:** el sub en inglés del mismo video es la referencia. Cada
   sub en español se compara por tiempos (desfase y FPS) y por contenido (traduce el
   inglés y compara palabra por palabra). No coincide → descartado; desfasado → se

@@ -23,7 +23,8 @@ Uso:
   py pulir_subs.py <...> --bajar-ingles                   # baja el .eng.srt si falta (referencia)
   py pulir_subs.py <...> --sincronizar                    # ffsubsync si el cotejo dice desfasado
   py pulir_subs.py <...> --hoja [todo]                    # hoja EN/ES (solo dudosas, o todo)
-  py pulir_subs.py <archivo.spa.srt> --corregir revision\\X.correcciones.txt --aplicar
+  py pulir_subs.py <...> --juntar                         # junta las hojas en revision\\DIFERENCIAS.txt
+  py pulir_subs.py <carpeta> --corregir revision\\DIFERENCIAS.txt --aplicar   # con las lineas ES: editadas
 Sin rutas: BIBLIOTECA_PELICULAS y BIBLIOTECA_SERIES de RUTAS.txt.
 """
 from __future__ import annotations

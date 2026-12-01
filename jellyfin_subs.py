@@ -985,6 +985,7 @@ def descargar(resultados: list[Resultado], rutas: dict[str, str], idioma: str = 
     idiomas = {"es": {Language("spa", "MX"), Language("spa")}, "en": {Language("eng")},
                "it": {Language("ita")}}[idioma]
     maximo = maximo or (DESCARGAS_POR_VIDEO if idioma == "es" else DESCARGAS_FUENTE)
+    caidos: set[str] = set()   # proveedores que fallaron al bajar (limite diario, caidos)
 
     for r in resultados:
         if r.elegido and not todos:
@@ -999,28 +1000,36 @@ def descargar(resultados: list[Resultado], rutas: dict[str, str], idioma: str = 
                 continue
             # latino primero, luego por puntaje de coincidencia con el video
             encontrados.sort(key=lambda s: (s.language.country is not None, compute_score(s, vid)), reverse=True)
-            elegidos = encontrados[:maximo]
-            download_subtitles(elegidos, providers=proveedores, provider_configs=configs)
             dir_destino = carpeta or r.video.parent
             dir_destino.mkdir(parents=True, exist_ok=True)
             existentes = {hashlib.sha1(p.read_bytes()).digest() for p in dir_destino.iterdir()
                           if p.suffix.lower() in SUB_EXT}
+            # Se baja por tandas: si un proveedor falla (limite diario de OpenSubtitles.com,
+            # BSPlayer caido...) se sigue con los siguientes candidatos (ej. OpenSubtitles.org).
             guardados = fallidos = 0
-            for n, s in enumerate(elegidos, 1):
-                if not s.content:
-                    fallidos += 1   # el proveedor fallo al bajarlo (red, limite diario, etc.)
-                    continue
-                if hashlib.sha1(s.content).digest() in existentes:
-                    continue   # identico a uno que ya esta
-                ext = "." + (getattr(s, "subtitle_format", None) or "srt")
-                tag = ("es-MX" if s.language.country else "es") if idioma == "es" else idioma
-                destino = dir_destino / f"{r.video.stem}.{s.provider_name}{n}.{tag}{ext}"
-                if destino.exists():
-                    continue
-                destino.write_bytes(s.content)
-                existentes.add(hashlib.sha1(s.content).digest())
-                guardados += 1
-            aviso = f" ({fallidos} fallaron al bajar; reintenta mas tarde)" if fallidos else ""
+            pendientes = [s for s in encontrados if s.provider_name not in caidos]
+            n = 0
+            while pendientes and guardados < maximo:
+                tanda, pendientes = pendientes[:maximo - guardados], pendientes[maximo - guardados:]
+                download_subtitles(tanda, providers=proveedores, provider_configs=configs)
+                for s in tanda:
+                    n += 1
+                    if not s.content:
+                        fallidos += 1
+                        caidos.add(s.provider_name)   # no insistir con ese proveedor en esta corrida
+                        pendientes = [x for x in pendientes if x.provider_name != s.provider_name]
+                        continue
+                    if hashlib.sha1(s.content).digest() in existentes:
+                        continue   # identico a uno que ya esta
+                    ext = "." + (getattr(s, "subtitle_format", None) or "srt")
+                    tag = ("es-MX" if s.language.country else "es") if idioma == "es" else idioma
+                    destino = dir_destino / f"{r.video.stem}.{s.provider_name}{n}.{tag}{ext}"
+                    if destino.exists():
+                        continue
+                    destino.write_bytes(s.content)
+                    existentes.add(hashlib.sha1(s.content).digest())
+                    guardados += 1
+            aviso = f" ({fallidos} fallaron; sin respuesta de: {', '.join(sorted(caidos))})" if fallidos else ""
             print(f"Descargados {guardados} de {len(encontrados)} encontrados{aviso}: {r.video.name}")
         except Exception as e:  # noqa: BLE001 - un fallo de red no debe detener el lote
             print(f"Error descargando {r.video.name}: {e}")

@@ -77,6 +77,14 @@ volver: "recarga mi tema" (`--aplicar` + `--js`).
 - De Abyss: botón principal de la ficha como píldora con texto "Play" o "Resume"
   (Resume si se ve `.btnReplay`, o sea ya empezada) → `.btnPlay ...::after`. (2026-11-26)
 
+- "Mis medios": la tarjeta de Películas igual que la de Series (palabra encima de
+  imágenes) pero con un **mosaico de fondos de varias películas** →
+  `py tema/imagen_biblioteca.py Peliculas --texto "Películas" --semilla 1 --subir`
+  (otra `--semilla` = otro mosaico; respalda la anterior en `tema/respaldos/`;
+  la previa era "Absolute Cinema"). (2026-12-01)
+- Tooltip del botón ↻ de la ficha: "Volver a empezar" (Jellyfin decía "Reproducir")
+  → `tema/js/textos.js` (lista selector → texto, para más cambios así). (2026-12-01)
+
 ## No me gusta
 - De Nebula: el póster en la ficha sale centrado y tapa la info (título, sinopsis,
   datos). Causa: `.layout-desktop .detailImageContainer { position: relative }`

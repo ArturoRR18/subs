@@ -32,3 +32,6 @@ tema/respaldos/
 
 # Hojas de revision EN/ES y respaldos de pulir_subs.py
 revision/
+
+# Imagenes generadas por tema/imagen_biblioteca.py (se suben a Jellyfin)
+tema/biblioteca_*.jpg

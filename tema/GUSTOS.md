@@ -45,7 +45,10 @@ volver: "recarga mi tema" (`--aplicar` + `--js`).
   y `--js` (botón). El botón trae su propio estilo y sigue activo aunque pruebes
   otro CSS; para quitarlo, desactiva `tema/poster-play.js` en JavaScript Injector.
 - **tema-v3** (git tag, 2026-11-26): v2 + pestañas Inicio/Favoritos en cápsula y
-  botón Play/Resume en píldora (de Abyss). **Es el "último tema"**: `--aplicar` + `--js`.
+  botón Play/Resume en píldora (de Abyss). Reemplazado por v4.
+- **tema-v4** (git tag, 2026-12-01): v3 adaptado a **Jellyfin 12.2**. La cápsula
+  Inicio/Favoritos ahora es `tema/js/header-tabs.js` (ver "Jellyfin 12" abajo).
+  **Es el "último tema"**: `--aplicar` + `--js`.
 
 ## Me gusta
 - De Nebula: cómo se ven los menús → se conserva tal cual (`@import`).
@@ -90,6 +93,19 @@ volver: "recarga mi tema" (`--aplicar` + `--js`).
 
 - De Nebula: franja oscura bajo el título en la ficha (degradado de `.detailRibbon`
   que termina en negro). Arreglo: fondo transparente en la barra. (2026-11-26)
+
+## Jellyfin 12 (actualización 2026-12-01)
+- Tras actualizar el servidor, los plugins (JavaScript Injector, Media Bar, File
+  Transformation) quedan en estado "Restart": **reiniciar el servidor** o no cargan
+  (no sale el carrusel ni el botón ▶). Luego `--js` y Ctrl+Shift+R.
+- La API ya no acepta `X-Emby-Token`: los scripts usan `Authorization: MediaBrowser Token="..."`.
+- Las pestañas Inicio/Favoritos bajo la barra ya no existen (la barra vieja `.skinHeader`
+  queda oculta por la app); "Favoritos" pasó a la barra nueva (MUI) y `cabecera-minima`
+  lo oculta. La cápsula la pone `header-tabs.js` junto al logo (sin `href`, porque
+  `cabecera-minima` oculta `[href^="#/home?tab=1"]`). Las reglas `.headerTabs` de
+  `custom.css` quedan por si alguna página aún usa la barra vieja.
+- Ficha, póster a la izquierda, píldora Play/Resume, pop-up, Media Bar y botón ▶:
+  siguen funcionando igual en 12.2 (verificado en vivo).
 
 ## Notas para probar
 - Al medir en el navegador, recarga la página de verdad (no solo cambiar el `#`):

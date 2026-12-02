@@ -120,7 +120,7 @@ class Plan:
 
 def post_json(jf: Jellyfin, ruta: str, datos: dict):
     req = urllib.request.Request(f"{jf.url}{ruta}", data=json.dumps(datos).encode(), method="POST",
-                                 headers={"X-Emby-Token": jf.clave, "Content-Type": "application/json"})
+                                 headers={"Authorization": f'MediaBrowser Token="{jf.clave}"', "Content-Type": "application/json"})
     with urllib.request.urlopen(req, timeout=60) as resp:
         return json.loads(resp.read() or b"null")
 

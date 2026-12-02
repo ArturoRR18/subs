@@ -33,7 +33,7 @@ class Jellyfin:
 
     def pedir(self, ruta: str, metodo: str = "GET", **q):
         req = urllib.request.Request(f"{self.url}{ruta}?{urllib.parse.urlencode(q)}", method=metodo,
-                                     headers={"X-Emby-Token": self.clave})
+                                     headers={"Authorization": f'MediaBrowser Token="{self.clave}"'})
         with urllib.request.urlopen(req, timeout=60) as resp:
             cuerpo = resp.read()
         return json.loads(cuerpo) if cuerpo else None

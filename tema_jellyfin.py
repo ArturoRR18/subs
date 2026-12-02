@@ -47,7 +47,7 @@ def subir_js(jf: Jellyfin) -> None:
                "RequiresAuthentication": False} for f in sorted(JS.glob("*.js"))]
     cfg["CustomJavaScripts"] = otros + nuevos
     req = urllib.request.Request(jf.url + ruta, method="POST", data=json.dumps(cfg).encode("utf-8"),
-                                 headers={"X-Emby-Token": jf.clave, "Content-Type": "application/json"})
+                                 headers={"Authorization": f'MediaBrowser Token="{jf.clave}"', "Content-Type": "application/json"})
     urllib.request.urlopen(req, timeout=60).close()
     print(f"JavaScript Injector: {len(nuevos)} script(s) del tema ({', '.join(e['Name'] for e in nuevos)}). "
           "Recarga Jellyfin con Ctrl+F5.")
@@ -77,7 +77,7 @@ def subir(jf: Jellyfin, css: str) -> None:
     cfg["CustomCss"] = css
     req = urllib.request.Request(f"{jf.url}/System/Configuration/branding", method="POST",
                                  data=json.dumps(cfg).encode("utf-8"),
-                                 headers={"X-Emby-Token": jf.clave, "Content-Type": "application/json"})
+                                 headers={"Authorization": f'MediaBrowser Token="{jf.clave}"', "Content-Type": "application/json"})
     urllib.request.urlopen(req, timeout=60).close()
     if (branding(jf).get("CustomCss") or "") != css:
         sys.exit("ERROR: Jellyfin no guardo el CSS (revisa que la clave de API sea de admin)")
